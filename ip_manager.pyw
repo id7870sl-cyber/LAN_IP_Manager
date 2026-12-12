@@ -1,4 +1,9 @@
-import socket
+import ctypes
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+except Exception:
+    pass
+
 import subprocess
 import concurrent.futures
 import json
@@ -115,7 +120,26 @@ class IPManagerApp:
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=(0, 12))
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 12), pady=(0, 12))
 
-        self.tree.bind("<Double-1>", lambda e: self.edit_note())
+        self.tree.bind("<Button-3>", self.show_context_menu)
+
+    def show_context_menu(self, event):
+        selected = self.tree.selection()
+        if not selected:
+            return
+        item = self.tree.item(selected[0])
+        values = item["values"]
+        ip, mac, hostname, alias, status = values
+        
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="複製 IP", command=lambda: self.copy_text(ip))
+        menu.add_command(label="複製 MAC", command=lambda: self.copy_text(mac))
+        menu.add_command(label="編輯備註", command=self.edit_note)
+        menu.add_command(label="開啟網頁 (HTTP)", command=lambda: self.open_web(ip))
+        
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
     def start_scan(self):
         subnet = self.subnet_var.get().strip()
@@ -181,8 +205,9 @@ class IPManagerApp:
             self.save_db()
             self.tree.item(selected[0], values=(ip, mac, hostname, new_alias, status))
 
-    def open_web(self):
-        selected = self.tree.selection()
+    def copy_text(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)        selected = self.tree.selection()
         if not selected:
             return
         ip = self.tree.item(selected[0], "values")[0]
