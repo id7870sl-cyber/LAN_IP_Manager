@@ -207,11 +207,26 @@ class IPManagerApp:
 
     def copy_text(self, text):
         self.root.clipboard_clear()
-        self.root.clipboard_append(text)        selected = self.tree.selection()
+        self.root.clipboard_append(text)
+
+    def show_context_menu(self, event):
+        selected = self.tree.selection()
         if not selected:
             return
-        ip = self.tree.item(selected[0], "values")[0]
-        os.startfile(f"http://{ip}")
+        item = self.tree.item(selected[0])
+        values = item["values"]
+        ip, mac, hostname, alias, status = values
+        
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="複製 IP", command=lambda: self.copy_text(ip))
+        menu.add_command(label="複製 MAC", command=lambda: self.copy_text(mac))
+        menu.add_command(label="編輯備註", command=self.edit_note)
+        menu.add_command(label="開啟網頁 (HTTP)", command=lambda: self.open_web(ip))
+        
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
 if __name__ == "__main__":
     root = tk.Tk()
