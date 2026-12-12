@@ -95,7 +95,7 @@ class IPManagerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("區域網路 IP 搜尋與管理工具")
-        self.root.geometry("1160x620")
+        self.root.geometry("1460x720")
         self.root.configure(bg="#1E1E1E")
         self.db = self.load_db()
         self.setup_ui()
@@ -113,7 +113,7 @@ class IPManagerApp:
     def setup_ui(self):
         style = ttk.Style()
         style.theme_use("clam")
-        style.configure("Treeview", background="#252526", foreground="#E0E0E0", fieldbackground="#252526", rowheight=32, font=("Microsoft JhengHei UI", 10), borderwidth=0)
+        style.configure("Treeview", background="#252526", foreground="#E0E0E0", fieldbackground="#252526", rowheight=36, font=("Microsoft JhengHei UI", 10), borderwidth=0)
         style.map("Treeview", background=[("selected", "#094771")], foreground=[("selected", "#FFFFFF")])
         style.configure("Treeview.Heading", background="#333333", foreground="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", padding=(5, 8))
         style.map("Treeview.Heading", background=[("active", "#3E3E42")])
@@ -125,11 +125,11 @@ class IPManagerApp:
         self.subnet_var = tk.StringVar(value=get_local_subnet())
         tk.Entry(top_frame, textvariable=self.subnet_var, width=15, bg="#2D2D30", fg="#FFFFFF", insertbackground="#FFFFFF", relief="flat", bd=5, font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
 
-        self.scan_btn = tk.Button(top_frame, text="開始掃描全網段", command=self.start_scan, bg="#0E639C", fg="#FFFFFF", activebackground="#1177BB", activeforeground="#FFFFFF", relief="flat", padx=12, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10))
+        self.scan_btn = tk.Button(top_frame, text="開始掃描全網段", command=self.start_scan, bg="#0E639C", fg="#FFFFFF", activebackground="#1177BB", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10))
         self.scan_btn.pack(side=tk.LEFT, padx=5)
 
-        tk.Button(top_frame, text="編輯選取裝置名稱/備註", command=self.edit_note, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=12, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
-        tk.Button(top_frame, text="開啟網頁 (HTTP)", command=self.open_web, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=12, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
+        tk.Button(top_frame, text="編輯選取裝置名稱/備註", command=self.edit_note, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
+        tk.Button(top_frame, text="開啟網頁 (HTTP)", command=self.open_web, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
 
         self.status_var = tk.StringVar(value="就緒")
         tk.Label(top_frame, textvariable=self.status_var, bg="#1E1E1E", fg="#4EC9B0", font=("Microsoft JhengHei UI", 10)).pack(side=tk.RIGHT)
@@ -146,9 +146,9 @@ class IPManagerApp:
 
         self.tree.column("ip", width=130)
         self.tree.column("mac", width=150)
-        self.tree.column("vendor", width=180)
-        self.tree.column("hostname", width=160)
-        self.tree.column("ports", width=210)
+        self.tree.column("vendor", width=250, minwidth=200)
+        self.tree.column("hostname", width=185, minwidth=150)
+        self.tree.column("ports", width=260, minwidth=200)
         self.tree.column("alias", width=260)
         self.tree.column("status", width=80, anchor=tk.CENTER)
 
