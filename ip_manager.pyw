@@ -4,6 +4,8 @@ try:
 except Exception:
     pass
 
+import socket
+
 import subprocess
 import concurrent.futures
 import json
@@ -205,28 +207,33 @@ class IPManagerApp:
             self.save_db()
             self.tree.item(selected[0], values=(ip, mac, hostname, new_alias, status))
 
+    def open_web(self, ip=None):
+        if not ip:
+            selected = self.tree.selection()
+            if not selected:
+                return
+            ip = self.tree.item(selected[0], "values")[0]
+        os.startfile(f"http://{ip}")
+
     def copy_text(self, text):
         self.root.clipboard_clear()
         self.root.clipboard_append(text)
+        self.status_var.set(f"已複製：{text}")
 
     def show_context_menu(self, event):
-        selected = self.tree.selection()
-        if not selected:
+        item = self.tree.identify_row(event.y)
+        if not item:
             return
-        item = self.tree.item(selected[0])
-        values = item["values"]
-        ip, mac, hostname, alias, status = values
+        self.tree.selection_set(item)
+        values = self.tree.item(item, "values")
+        ip, mac = values[0], values[1]
         
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = tk.Menu(self.root, tearoff=0, bg="#2D2D30", fg="#FFFFFF", activebackground="#094771", activeforeground="#FFFFFF")
         menu.add_command(label="複製 IP", command=lambda: self.copy_text(ip))
         menu.add_command(label="複製 MAC", command=lambda: self.copy_text(mac))
         menu.add_command(label="編輯備註", command=self.edit_note)
         menu.add_command(label="開啟網頁 (HTTP)", command=lambda: self.open_web(ip))
-        
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        menu.tk_popup(event.x_root, event.y_root)
 
 if __name__ == "__main__":
     root = tk.Tk()
