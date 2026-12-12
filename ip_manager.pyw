@@ -99,7 +99,12 @@ class IPManagerApp:
         self.root.geometry("1460x720")
         self.root.configure(bg="#1E1E1E")
         self.db = self.load_db()
+        self.stop_event = threading.Event()
+        self.show_online_only = tk.BooleanVar(value=False)
+        self.last_rows_online = []
+        self.last_rows_offline = []
         self.setup_ui()
+        self.load_cached_devices()
 
     def load_db(self):
         if os.path.exists(DATA_FILE):
@@ -133,8 +138,12 @@ class IPManagerApp:
         self.scan_btn = tk.Button(top_frame, text="開始掃描全網段", command=self.start_scan, bg="#0E639C", fg="#FFFFFF", activebackground="#1177BB", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10))
         self.scan_btn.pack(side=tk.LEFT, padx=5)
 
+        self.stop_btn = tk.Button(top_frame, text="停止掃描", command=self.stop_scan, state=tk.DISABLED, bg="#A1260D", fg="#FFFFFF", activebackground="#C42B1C", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10))
+        self.stop_btn.pack(side=tk.LEFT, padx=5)
+
         tk.Button(top_frame, text="編輯選取裝置名稱/備註", command=self.edit_note, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
         tk.Button(top_frame, text="開啟網頁 (HTTP)", command=self.open_web, bg="#3A3D41", fg="#FFFFFF", activebackground="#4B4F54", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
+        tk.Checkbutton(top_frame, text="僅顯示線上裝置", variable=self.show_online_only, command=self.refresh_table, bg="#1E1E1E", fg="#CCCCCC", selectcolor="#2D2D30", activebackground="#1E1E1E", activeforeground="#FFFFFF", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=8)
 
         self.status_var = tk.StringVar(value="就緒")
         tk.Label(top_frame, textvariable=self.status_var, bg="#1E1E1E", fg="#4EC9B0", font=("Microsoft JhengHei UI", 10)).pack(side=tk.RIGHT)
@@ -186,6 +195,30 @@ class IPManagerApp:
         finally:
             menu.grab_release()
 
+    def load_cached_devices(self):
+        self.last_rows_online = []
+        self.last_rows_offline = []
+        for key, info in self.db.items():
+            self.last_rows_offline.append((info.get("ip", ""), info.get("mac", ""), info.get("vendor", ""), info.get("hostname", ""), info.get("ports", ""), info.get("alias", ""), "上次紀錄"))
+        self.last_rows_offline.sort(key=lambda r: tuple(map(int, r[0].split("."))) if r[0].count(".") == 3 else (999,))
+        self.refresh_table()
+        if self.last_rows_offline:
+            self.status_var.set(f"已載入上次紀錄（共 {len(self.last_rows_offline)} 台設備）")
+
+    def refresh_table(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for r in self.last_rows_online:
+            self.tree.insert("", tk.END, values=r, tags=("online",))
+        if not self.show_online_only.get():
+            for r in self.last_rows_offline:
+                self.tree.insert("", tk.END, values=r, tags=("offline",))
+
+    def stop_scan(self):
+        self.stop_event.set()
+        self.stop_btn.config(state=tk.DISABLED)
+        self.status_var.set("正在中斷掃描並整理已找到的設備...")
+
     def start_scan(self):
         subnet = self.subnet_var.get().strip()
         if not subnet.endswith("."):
@@ -195,7 +228,9 @@ class IPManagerApp:
         ips = [f"{parts[0]}.{parts[1]}.{x}.{y}" for x in range(256) for y in range(1, 255)] if len(parts) == 2 else [f"{subnet}{i}" for i in range(1, 255)]
         total = len(ips)
 
+        self.stop_event.clear()
         self.scan_btn.config(state=tk.DISABLED)
+        self.stop_btn.config(state=tk.NORMAL)
         self.progress["maximum"] = total
         self.progress["value"] = 0
         self.status_var.set(f"準備掃描共 {total} 個 IP...")
@@ -209,9 +244,14 @@ class IPManagerApp:
         online_ips = []
         completed = 0
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=300) as executor:
-            futures = [executor.submit(ping_ip, ip) for ip in ips]
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=300)
+        futures = [executor.submit(ping_ip, ip) for ip in ips]
+        try:
             for fut in concurrent.futures.as_completed(futures):
+                if self.stop_event.is_set():
+                    for f in futures:
+                        f.cancel()
+                    break
                 completed += 1
                 res = fut.result()
                 if res:
@@ -219,15 +259,18 @@ class IPManagerApp:
                 if completed % 100 == 0 or completed == total:
                     pct = int((completed / total) * 100)
                     self.root.after(0, self._update_progress, completed, total, pct, len(online_ips))
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
-        self.root.after(0, lambda: self.status_var.set(f"Ping 完成 (發現 {len(online_ips)} 台)，正在辨識品牌與服務..."))
+        msg = "掃描已手動停止" if self.stop_event.is_set() else "Ping 完成"
+        self.root.after(0, lambda: self.status_var.set(f"{msg} (發現 {len(online_ips)} 台)，正在辨識品牌與服務..."))
 
         arp_table = get_arp_table()
         online_ips.sort(key=lambda ip: tuple(map(int, ip.split("."))))
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=30) as executor:
-            hostnames = dict(zip(online_ips, executor.map(get_hostname, online_ips)))
-            ports_map = dict(zip(online_ips, executor.map(scan_ports, online_ips)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=30) as ex2:
+            hostnames = dict(zip(online_ips, ex2.map(get_hostname, online_ips)))
+            ports_map = dict(zip(online_ips, ex2.map(scan_ports, online_ips)))
 
         rows_online = []
         recorded_macs = set()
@@ -252,19 +295,20 @@ class IPManagerApp:
                 rows_offline.append((info.get("ip", ""), info.get("mac", ""), info.get("vendor", ""), info.get("hostname", ""), info.get("ports", ""), info.get("alias", ""), "離線"))
 
         self.save_db()
-        self.root.after(0, self._finish_scan, rows_online, rows_offline, len(online_ips))
+        self.root.after(0, self._finish_scan, rows_online, rows_offline, len(online_ips), self.stop_event.is_set())
 
     def _update_progress(self, completed, total, pct, found):
         self.progress["value"] = completed
         self.status_var.set(f"掃描進度：{completed} / {total} ({pct}%) ｜ 已發現 {found} 台")
 
-    def _finish_scan(self, rows_online, rows_offline, count):
-        for r in rows_online:
-            self.tree.insert("", tk.END, values=r, tags=("online",))
-        for r in rows_offline:
-            self.tree.insert("", tk.END, values=r, tags=("offline",))
+    def _finish_scan(self, rows_online, rows_offline, count, stopped):
+        self.last_rows_online = rows_online
+        self.last_rows_offline = rows_offline
+        self.refresh_table()
         self.scan_btn.config(state=tk.NORMAL)
-        self.status_var.set(f"掃描完成，共發現 {count} 台線上裝置")
+        self.stop_btn.config(state=tk.DISABLED)
+        prefix = "掃描已停止" if stopped else "掃描完成"
+        self.status_var.set(f"{prefix}，共發現 {count} 台線上裝置")
     def edit_note(self):
         selected = self.tree.selection()
         if not selected:
