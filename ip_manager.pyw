@@ -31,7 +31,7 @@ def ping_ip(ip):
     startupinfo = subprocess.STARTUPINFO()
     startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     res = subprocess.run(
-        ["ping", "-n", "1", "-w", "300", ip],
+        ["ping", "-n", "1", "-w", "150", ip],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         startupinfo=startupinfo
@@ -121,8 +121,8 @@ class IPManagerApp:
         top_frame = tk.Frame(self.root, bg="#1E1E1E", pady=12, padx=12)
         top_frame.pack(fill=tk.X)
 
-        tk.Label(top_frame, text="網段前綴:", bg="#1E1E1E", fg="#CCCCCC", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT)
-        self.subnet_var = tk.StringVar(value=get_local_subnet())
+        tk.Label(top_frame, text="網段範圍:", bg="#1E1E1E", fg="#CCCCCC", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT)
+        self.subnet_var = tk.StringVar(value="192.168.")
         tk.Entry(top_frame, textvariable=self.subnet_var, width=15, bg="#2D2D30", fg="#FFFFFF", insertbackground="#FFFFFF", relief="flat", bd=5, font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=5)
 
         self.scan_btn = tk.Button(top_frame, text="開始掃描全網段", command=self.start_scan, bg="#0E639C", fg="#FFFFFF", activebackground="#1177BB", activeforeground="#FFFFFF", relief="flat", padx=10, pady=5, cursor="hand2", font=("Microsoft JhengHei UI", 10))
@@ -193,17 +193,18 @@ class IPManagerApp:
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        ips = [f"{subnet}{i}" for i in range(1, 255)]
+        parts = [p for p in subnet.split(".") if p]
+        ips = [f"{parts[0]}.{parts[1]}.{x}.{y}" for x in range(256) for y in range(1, 255)] if len(parts) == 2 else [f"{subnet}{i}" for i in range(1, 255)]
         online_ips = []
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=60) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=300) as executor:
             results = executor.map(ping_ip, ips)
             for res in results:
                 if res:
                     online_ips.append(res)
 
         arp_table = get_arp_table()
-        online_ips.sort(key=lambda ip: int(ip.split(".")[-1]))
+        online_ips.sort(key=lambda ip: tuple(map(int, ip.split("."))))
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=30) as executor:
             hostnames = dict(zip(online_ips, executor.map(get_hostname, online_ips)))
