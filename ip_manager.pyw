@@ -8,6 +8,7 @@ import socket
 
 import subprocess
 import concurrent.futures
+import threading
 import json
 import os
 import re
@@ -117,9 +118,13 @@ class IPManagerApp:
         style.map("Treeview", background=[("selected", "#094771")], foreground=[("selected", "#FFFFFF")])
         style.configure("Treeview.Heading", background="#333333", foreground="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", padding=(5, 8))
         style.map("Treeview.Heading", background=[("active", "#3E3E42")])
+        style.configure("Custom.Horizontal.TProgressbar", troughcolor="#2D2D30", background="#0E639C", thickness=8, borderwidth=0)
 
         top_frame = tk.Frame(self.root, bg="#1E1E1E", pady=12, padx=12)
         top_frame.pack(fill=tk.X)
+
+        self.progress = ttk.Progressbar(self.root, style="Custom.Horizontal.TProgressbar", orient=tk.HORIZONTAL, mode="determinate")
+        self.progress.pack(fill=tk.X, padx=12, pady=(0, 8))
 
         tk.Label(top_frame, text="網段範圍:", bg="#1E1E1E", fg="#CCCCCC", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT)
         self.subnet_var = tk.StringVar(value="192.168.")
@@ -185,23 +190,37 @@ class IPManagerApp:
         subnet = self.subnet_var.get().strip()
         if not subnet.endswith("."):
             subnet += "."
-        
+
+        parts = [p for p in subnet.split(".") if p]
+        ips = [f"{parts[0]}.{parts[1]}.{x}.{y}" for x in range(256) for y in range(1, 255)] if len(parts) == 2 else [f"{subnet}{i}" for i in range(1, 255)]
+        total = len(ips)
+
         self.scan_btn.config(state=tk.DISABLED)
-        self.status_var.set("正在多執行緒掃描中...")
-        self.root.update()
+        self.progress["maximum"] = total
+        self.progress["value"] = 0
+        self.status_var.set(f"準備掃描共 {total} 個 IP...")
 
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        parts = [p for p in subnet.split(".") if p]
-        ips = [f"{parts[0]}.{parts[1]}.{x}.{y}" for x in range(256) for y in range(1, 255)] if len(parts) == 2 else [f"{subnet}{i}" for i in range(1, 255)]
+        threading.Thread(target=self._scan_worker, args=(ips, total), daemon=True).start()
+
+    def _scan_worker(self, ips, total):
         online_ips = []
+        completed = 0
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=300) as executor:
-            results = executor.map(ping_ip, ips)
-            for res in results:
+            futures = [executor.submit(ping_ip, ip) for ip in ips]
+            for fut in concurrent.futures.as_completed(futures):
+                completed += 1
+                res = fut.result()
                 if res:
                     online_ips.append(res)
+                if completed % 100 == 0 or completed == total:
+                    pct = int((completed / total) * 100)
+                    self.root.after(0, self._update_progress, completed, total, pct, len(online_ips))
+
+        self.root.after(0, lambda: self.status_var.set(f"Ping 完成 (發現 {len(online_ips)} 台)，正在辨識品牌與服務..."))
 
         arp_table = get_arp_table()
         online_ips.sort(key=lambda ip: tuple(map(int, ip.split("."))))
@@ -210,6 +229,7 @@ class IPManagerApp:
             hostnames = dict(zip(online_ips, executor.map(get_hostname, online_ips)))
             ports_map = dict(zip(online_ips, executor.map(scan_ports, online_ips)))
 
+        rows_online = []
         recorded_macs = set()
 
         for ip in online_ips:
@@ -217,23 +237,34 @@ class IPManagerApp:
             vendor = get_vendor(mac)
             hostname = hostnames.get(ip, "未知主機")
             ports = ports_map.get(ip, "無")
-            
+
             key = mac if mac != "本機或未知" else ip
             if mac != "本機或未知":
                 recorded_macs.add(mac)
-                
+
             alias = self.db.get(key, {}).get("alias", "")
             self.db[key] = {"ip": ip, "mac": mac, "vendor": vendor, "hostname": hostname, "ports": ports, "alias": alias}
-            self.tree.insert("", tk.END, values=(ip, mac, vendor, hostname, ports, alias, "線上"), tags=("online",))
+            rows_online.append((ip, mac, vendor, hostname, ports, alias, "線上"))
 
+        rows_offline = []
         for key, info in self.db.items():
             if key not in recorded_macs and info.get("ip") not in online_ips:
-                self.tree.insert("", tk.END, values=(info.get("ip", ""), info.get("mac", ""), info.get("vendor", ""), info.get("hostname", ""), info.get("ports", ""), info.get("alias", ""), "離線"), tags=("offline",))
+                rows_offline.append((info.get("ip", ""), info.get("mac", ""), info.get("vendor", ""), info.get("hostname", ""), info.get("ports", ""), info.get("alias", ""), "離線"))
 
         self.save_db()
-        self.scan_btn.config(state=tk.NORMAL)
-        self.status_var.set(f"掃描完成，共發現 {len(online_ips)} 台線上裝置")
+        self.root.after(0, self._finish_scan, rows_online, rows_offline, len(online_ips))
 
+    def _update_progress(self, completed, total, pct, found):
+        self.progress["value"] = completed
+        self.status_var.set(f"掃描進度：{completed} / {total} ({pct}%) ｜ 已發現 {found} 台")
+
+    def _finish_scan(self, rows_online, rows_offline, count):
+        for r in rows_online:
+            self.tree.insert("", tk.END, values=r, tags=("online",))
+        for r in rows_offline:
+            self.tree.insert("", tk.END, values=r, tags=("offline",))
+        self.scan_btn.config(state=tk.NORMAL)
+        self.status_var.set(f"掃描完成，共發現 {count} 台線上裝置")
     def edit_note(self):
         selected = self.tree.selection()
         if not selected:
